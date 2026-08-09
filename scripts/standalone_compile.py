@@ -403,13 +403,13 @@ def _compile_a_kernel(
         attrs = {(k,): [["tt.divisibility", 16]] for k, v in hints.items() if v == 16}
     elif triton_version.major == 3 and triton_version.minor == 5:
         attrs = {(k,): [["tt.divisibility", 16]] for k, v in hints.items() if v == 16}
-    elif triton_version.major == 3 and triton_version.minor == 6:
+    elif triton_version.major == 3 and triton_version.minor in (6, 7):
         attrs = {(k,): [["tt.divisibility", 16]] for k, v in hints.items() if v == 16}
     else:
         raise RuntimeError(
             "Triton may change APIs, we cannot ensure compatibility here now. "
             "You can goto https://github.com/flagos-ai/libtriton_jit to raise an issue "
-            "about supporting your triton version. Triton 3.1/3.2/3.3/3.4/3.5/3.6 are supported now."
+            "about supporting your triton version. Triton 3.1 through 3.7 are supported now."
         )
 
     # integer 1 in value, but the corresponding ArgType in static signature is not constexpr are added into constants
@@ -478,8 +478,8 @@ def _compile_a_kernel(
 
     # STEP3: ast source, target, compile options (backend-specific)
     backend = get_backend()
-    if backend in ["NPU", "MUSA", "MTGPU", "MACA", "GCU"]:
-        # NPU/MUSA/MTGPU/MACA/GCU: no CUDA device context manager
+    if backend in ["CPU", "NPU", "MUSA", "MTGPU", "MACA", "GCU"]:
+        # CPU/NPU/MUSA/MTGPU/MACA/GCU: no CUDA device context manager
         target = triton.runtime.driver.active.get_current_target()
         ccinfo = triton.compile(src, target=target, options=opts)
     elif backend in ["MLU"]:

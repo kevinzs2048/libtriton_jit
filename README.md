@@ -13,6 +13,7 @@ You can define JIT functions in Python scripts and then invoke them in C++ code.
 
 It supports multiple hardware backends through a compile-time backend policy design (C++20 concepts):
 
+- **CPU**: Triton-CPU shared objects on x86-64 or AArch64
 - **CUDA**: NVIDIA GPUs (warp size 32)
 - **MUSA**: Moore Threads GPUs (warp size 32)
 - **NPU**: Ascend/Huawei (ACL API)
@@ -258,6 +259,26 @@ To build the project, use the following command.
 ```shell
 cmake --build build/ --parallel
 ```
+
+For Triton-CPU, install the libffi development package and configure the CPU
+backend explicitly. The Python environment must provide a Triton-CPU build;
+the runtime supports its Triton 3.7 compiler API and exported pid/grid ABI.
+
+```shell
+cmake -S . -B build-cpu/ \
+  -DPython_ROOT="$(which python)/../.." \
+  -DBACKEND=CPU \
+  -DTRITON_JIT_BUILD_OPERATORS=OFF
+cmake --build build-cpu/ --parallel
+ctest --test-dir build-cpu/ --output-on-failure
+```
+
+CPU kernels are loaded from Triton-generated `.so` files. Runtime arguments
+are followed by `pid_x/y/z` and `grid_x/y/z`. Common pointer-only signatures,
+plus the two-pointer/two-i32 and three-pointer/two-i32 forms used by generated
+quantization packs, use direct typed calls. Other scalar combinations use a
+cached libffi call layout. The CPU test suite covers these paths, runtime tuple
+flattening, and a real C++ JIT compile-and-launch through Triton-CPU.
 
 ### Install
 

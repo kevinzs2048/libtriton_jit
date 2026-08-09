@@ -102,9 +102,31 @@ const TritonKernelImpl<Backend>& TritonJITFunctionImpl<Backend>::get_kernel(std:
   // num_warps/num_stages/opt_level collided on the same cache entry and the second
   // silently reused the first one's binary. Fold those compile options into the key.
   std::string key = detail::make_kernel_cache_key(signature, device_index, opts);
+  KernelCacheState& cache = *this->kernel_cache_;
+  const typename KernelCache::value_type* last =
+      cache.last.load(std::memory_order_acquire);
+  if (last && last->first == key) {
+    return last->second;
+  }
 
-  auto pos = this->overloads_.find(key);
-  if (pos == this->overloads_.end()) {
+  // References to unordered_map elements survive rehashing, and entries are
+  // never erased. Cache hits take a shared lock so compiled kernels can launch
+  // concurrently. Misses are rechecked under the exclusive lock, which also
+  // prevents duplicate Python compilations for the same specialization.
+  {
+    std::shared_lock<std::shared_mutex> cache_read_lock(
+        cache.mutex);
+    auto cached = cache.overloads.find(key);
+    if (cached != cache.overloads.end()) {
+      cache.last.store(&*cached, std::memory_order_release);
+      return cached->second;
+    }
+  }
+
+  std::unique_lock<std::shared_mutex> cache_write_lock(
+      cache.mutex);
+  auto pos = cache.overloads.find(key);
+  if (pos == cache.overloads.end()) {
     if (std::getenv("LTJ_DUMP_KEY")) {
       fmt::print(stderr, "[LTJ_CACHE_MISS] key={}\n", key);
     }
@@ -134,17 +156,23 @@ const TritonKernelImpl<Backend>& TritonJITFunctionImpl<Backend>::get_kernel(std:
     std::string cache_dir = ans.cast<std::string>();
     TritonKernelImpl<Backend> k(cache_dir, this->function_name_);
 
-    auto result = this->overloads_.emplace(std::move(key), std::move(k));
+    auto result = cache.overloads.emplace(std::move(key), std::move(k));
     if (result.second) {
       pos = result.first;
     } else {
       throw std::runtime_error("Unable to emplace the kernel into TritonJITFunctionImpl's cache");
     }
   }
+  cache.last.store(&*pos, std::memory_order_release);
   return pos->second;
 }
 
 }  // namespace triton_jit
+
+#ifdef BACKEND_CPU
+#include "triton_jit/backends/cpu_backend.h"
+template class triton_jit::TritonJITFunctionImpl<triton_jit::CpuBackend>;
+#endif
 
 #ifdef BACKEND_NPU
 #include "triton_jit/backends/npu_backend.h"

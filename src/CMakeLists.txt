@@ -32,7 +32,15 @@ target_include_directories(triton_jit
     $<INSTALL_INTERFACE:include>)
 
 # Backend-specific link libraries
-if(BACKEND STREQUAL "NPU")
+if(BACKEND STREQUAL "CPU")
+    target_link_libraries(triton_jit
+      PUBLIC Torch::Torch fmt::fmt-header-only PkgConfig::FFI ${CMAKE_DL_LIBS}
+      PRIVATE pybind11::embed)
+    if(OpenMP_CXX_FOUND)
+      target_link_libraries(triton_jit PUBLIC OpenMP::OpenMP_CXX)
+      target_compile_definitions(triton_jit PUBLIC TRITON_JIT_CPU_OPENMP=1)
+    endif()
+elseif(BACKEND STREQUAL "NPU")
     target_link_libraries(triton_jit
       PUBLIC Torch::Torch Ascend::ascendcl Ascend::runtime fmt::fmt-header-only
       PRIVATE pybind11::embed)
@@ -77,7 +85,10 @@ add_library(TritonJIT::triton_jit ALIAS triton_jit)
 if(TRITON_JIT_INSTALL)
   install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/triton_jit" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(DIRECTORY "${PROJECT_SOURCE_DIR}/scripts"
-    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/triton_jit/" FILES_MATCHING PATTERN "*.py")
+    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/triton_jit/"
+    FILES_MATCHING
+    PATTERN "*.py"
+    PATTERN "__pycache__" EXCLUDE)
   install(
     TARGETS triton_jit
     EXPORT TritonJITTargets

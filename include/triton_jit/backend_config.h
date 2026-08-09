@@ -20,7 +20,9 @@
 
 #pragma once
 
-#if defined(BACKEND_NPU)
+#if defined(BACKEND_CPU)
+#include "triton_jit/backends/cpu_backend.h"
+#elif defined(BACKEND_NPU)
 #include "triton_jit/backends/npu_backend.h"
 #elif defined(BACKEND_MUSA)
 #include "triton_jit/backends/musa_backend.h"
@@ -40,7 +42,11 @@
 
 namespace triton_jit {
 
-#if defined(BACKEND_NPU)
+#if defined(BACKEND_CPU)
+/// Default backend for CPU
+using DefaultBackend = CpuBackend;
+
+#elif defined(BACKEND_NPU)
 /// Default backend for NPU (Ascend)
 using DefaultBackend = NpuBackend;
 

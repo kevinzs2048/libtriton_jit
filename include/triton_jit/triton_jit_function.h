@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -315,19 +319,35 @@ struct ArgHandle {
 template <BackendPolicy Backend>
 class TritonJITFunctionImpl {
  private:
+  using KernelCache =
+      std::unordered_map<std::string, TritonKernelImpl<Backend>>;
+  struct KernelCacheState {
+    KernelCache overloads;
+    std::shared_mutex mutex;
+    // unordered_map preserves element addresses across rehash, and cache
+    // entries are never erased. This makes the most recently used entry a
+    // safe lock-free hot path after its release-store publication.
+    std::atomic<const typename KernelCache::value_type*> last {nullptr};
+  };
+
   std::string file_path_;
   std::string function_name_;
   StaticSignature static_sig_;
 
   /// Cached compiled kernels (keyed by signature)
-  mutable std::unordered_map<std::string, TritonKernelImpl<Backend>> overloads_;
+  // Indirection preserves the class's move-constructibility while protecting
+  // cache lookup and specialization compilation.
+  mutable std::shared_ptr<KernelCacheState> kernel_cache_ =
+      std::make_shared<KernelCacheState>();
 
   /// Global registry of all TritonJITFunctionImpl instances
   static std::unordered_map<std::string, std::unique_ptr<TritonJITFunctionImpl<Backend>>> functions_;
+  static std::mutex functions_mutex_;
 
  public:
   static TritonJITFunctionImpl& get_instance(std::string_view path, std::string_view name) {
     std::string key = fmt::format("{}:{}", path, name);
+    std::lock_guard<std::mutex> lock(functions_mutex_);
 
     auto it = functions_.find(key);
     if (it == functions_.end()) {
@@ -389,9 +409,10 @@ class TritonJITFunctionImpl {
     ArgHandle handler = {this->static_sig_, buffer, signature, 0};
     (handler.handle_arg(args), ...);
 
-#if !defined(BACKEND_NPU)
+#if !defined(BACKEND_NPU) && !defined(BACKEND_CPU)
     // global scratch: introduced in triton 3.3
-    // NPU backend does not use global scratch (handled differently via workspace)
+    // NPU handles it through its workspace. Triton-CPU's exported function ABI
+    // contains only runtime arguments followed by pid/grid coordinates.
     handler.append_global_scratch();
     handler.append_global_scratch();
 #endif
@@ -449,6 +470,9 @@ class TritonJITFunctionImpl {
 template <BackendPolicy Backend>
 std::unordered_map<std::string, std::unique_ptr<TritonJITFunctionImpl<Backend>>>
     TritonJITFunctionImpl<Backend>::functions_;
+
+template <BackendPolicy Backend>
+std::mutex TritonJITFunctionImpl<Backend>::functions_mutex_;
 
 // Compile-time checks
 template <BackendPolicy Backend>
