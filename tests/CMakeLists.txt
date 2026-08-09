@@ -17,18 +17,30 @@ add_test(
 )
 
 if(BACKEND STREQUAL "CPU")
+    function(use_torch_openmp_rpath target)
+        if(APPLE AND OpenMP_libomp_LIBRARY)
+            add_custom_command(TARGET "${target}" POST_BUILD
+                COMMAND "${CMAKE_INSTALL_NAME_TOOL}" -change
+                    "${OpenMP_libomp_LIBRARY}" "@rpath/libomp.dylib"
+                    "$<TARGET_FILE:${target}>"
+                VERBATIM)
+        endif()
+    endfunction()
+
     set(CPU_TEST_KERNEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/cpu-kernels")
 
     add_library(cpu_mixed_kernel SHARED cpu_mixed_kernel.cpp)
     set_target_properties(cpu_mixed_kernel PROPERTIES
         PREFIX ""
         OUTPUT_NAME "_cpu_mixed_kernel"
+        SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${CPU_TEST_KERNEL_DIR}")
 
     add_library(cpu_three_pointer_kernel SHARED cpu_three_pointer_kernel.cpp)
     set_target_properties(cpu_three_pointer_kernel PROPERTIES
         PREFIX ""
         OUTPUT_NAME "_cpu_three_pointer_kernel"
+        SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${CPU_TEST_KERNEL_DIR}")
 
     add_library(cpu_two_pointer_i32_i32_kernel SHARED
@@ -36,6 +48,7 @@ if(BACKEND STREQUAL "CPU")
     set_target_properties(cpu_two_pointer_i32_i32_kernel PROPERTIES
         PREFIX ""
         OUTPUT_NAME "_cpu_two_pointer_i32_i32_kernel"
+        SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${CPU_TEST_KERNEL_DIR}")
 
     add_library(cpu_three_pointer_i32_i32_kernel SHARED
@@ -43,12 +56,14 @@ if(BACKEND STREQUAL "CPU")
     set_target_properties(cpu_three_pointer_i32_i32_kernel PROPERTIES
         PREFIX ""
         OUTPUT_NAME "_cpu_three_pointer_i32_i32_kernel"
+        SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${CPU_TEST_KERNEL_DIR}")
 
     add_library(cpu_five_pointer_kernel SHARED cpu_five_pointer_kernel.cpp)
     set_target_properties(cpu_five_pointer_kernel PROPERTIES
         PREFIX ""
         OUTPUT_NAME "_cpu_five_pointer_kernel"
+        SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${CPU_TEST_KERNEL_DIR}")
 
     add_executable(test_cpu_backend test_cpu_backend.cpp)
@@ -64,20 +79,24 @@ if(BACKEND STREQUAL "CPU")
     target_compile_definitions(test_cpu_jit PRIVATE
         CPU_JIT_KERNEL_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/cpu_jit_kernel.py")
     target_link_libraries(test_cpu_jit PRIVATE TritonJIT::triton_jit)
+    use_torch_openmp_rpath(test_cpu_jit)
     add_test(NAME cpu_jit COMMAND test_cpu_jit)
 
     add_executable(bench_cpu_jit_launch bench_cpu_jit_launch.cpp)
     target_compile_definitions(bench_cpu_jit_launch PRIVATE
         CPU_JIT_KERNEL_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/cpu_jit_kernel.py")
     target_link_libraries(bench_cpu_jit_launch PRIVATE TritonJIT::triton_jit)
+    use_torch_openmp_rpath(bench_cpu_jit_launch)
 
     add_executable(bench_cpu_q8_pipeline bench_cpu_q8_pipeline.cpp)
     target_compile_definitions(bench_cpu_q8_pipeline PRIVATE
         Q8_KERNEL_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/cpu_q8_kernel.py")
     target_link_libraries(bench_cpu_q8_pipeline PRIVATE TritonJIT::triton_jit)
+    use_torch_openmp_rpath(bench_cpu_q8_pipeline)
 
     add_executable(bench_cpu_q4_pipeline bench_cpu_q4_pipeline.cpp)
     target_compile_definitions(bench_cpu_q4_pipeline PRIVATE
         Q4_KERNEL_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/cpu_q4_kernel.py")
     target_link_libraries(bench_cpu_q4_pipeline PRIVATE TritonJIT::triton_jit)
+    use_torch_openmp_rpath(bench_cpu_q4_pipeline)
 endif()

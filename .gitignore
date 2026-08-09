@@ -33,6 +33,7 @@
 
 dist
 build
+build-vllm/
 .vscode
 __pycache__
 

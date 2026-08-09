@@ -39,6 +39,15 @@ if(BACKEND STREQUAL "CPU")
     if(OpenMP_CXX_FOUND)
       target_link_libraries(triton_jit PUBLIC OpenMP::OpenMP_CXX)
       target_compile_definitions(triton_jit PUBLIC TRITON_JIT_CPU_OPENMP=1)
+      if(APPLE AND OpenMP_libomp_LIBRARY)
+        # PyTorch wheels carry libomp beside libtorch. Refer to it through the
+        # existing Torch rpath so dyld does not load a second Homebrew image.
+        add_custom_command(TARGET triton_jit POST_BUILD
+          COMMAND "${CMAKE_INSTALL_NAME_TOOL}" -change
+            "${OpenMP_libomp_LIBRARY}" "@rpath/libomp.dylib"
+            "$<TARGET_FILE:triton_jit>"
+          VERBATIM)
+      endif()
     endif()
 elseif(BACKEND STREQUAL "NPU")
     target_link_libraries(triton_jit
