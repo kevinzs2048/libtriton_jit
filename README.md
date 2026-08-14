@@ -206,7 +206,7 @@ Their pre-packaged compilers and standard libraries can often lead to conflicts 
 
 ```shell
 # activate the Python virtualenv (optional)
-pip install "torch>=2.5" "triton>=3.1.0,<3.7.0" "cmake" "ninja" "packaging" "pybind11" "numpy"
+pip install "torch>=2.5" "triton>=3.1.0,<3.8.0" "cmake" "ninja" "packaging" "pybind11" "numpy"
 ```
 
 ### Configure & Generate the Build System
@@ -216,6 +216,9 @@ Remember to specify which Python root to use, since the Python root is used to f
 ```shell
 # CUDA (default)
 cmake -S . -B build/ -DPython_ROOT="$(which python)/../.." -DBACKEND=CUDA
+
+# CPU (Triton-CPU; libffi is required and OpenMP is used when available)
+cmake -S . -B build/ -DPython_ROOT="$(which python)/../.." -DBACKEND=CPU
 
 # NPU (Ascend)
 cmake -S . -B build/ -DPython_ROOT="$(which python)/../.." -DBACKEND=NPU
@@ -251,6 +254,17 @@ Alternatively, pass `-DHCU_CREATE_LIBRT_STUB=ON` at configure time (requires wri
 
 You can also specify build type via `-DCMAKE_BUILD_TYPE` and the install prefix using `-DCMAKE_INSTALL_PREFIX`.
 
+The CPU backend loads ordinary Triton-CPU shared objects and launches their
+program grid with OpenMP when it is available. Static scheduling is the
+default. Deployments may opt specific kernels into dynamic scheduling with
+`TRITON_JIT_CPU_DYNAMIC_KERNEL` and tune its positive chunk size with
+`TRITON_JIT_CPU_DYNAMIC_CHUNK`.
+
+Heterogeneous CPUs may opt a partition-aware kernel into weighted scheduling
+with `TRITON_JIT_CPU_PARTITIONED_KERNEL`. The deployment profile supplies one
+positive integer per logical CPU through `TRITON_JIT_CPU_CORE_WEIGHTS`; the
+runtime contains no machine model or core-topology defaults.
+
 ### Build
 
 To build the project, use the following command.
@@ -283,7 +297,7 @@ For example, `export TORCH_CPP_LOG_LEVEL=INFO`.
 
 ## Roadmap
 
-- ~~Support more backends~~ ✓ (CUDA, MUSA, NPU, IX, MACA, MLU, GCU, HCU supported)
+- ~~Support more backends~~ ✓ (CUDA, CPU, MUSA, NPU, IX, MACA, MLU, GCU, HCU supported)
 - Better argument processing
 
   - copy arguments to a buffer to ensure their lifetime;

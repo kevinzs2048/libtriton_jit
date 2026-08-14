@@ -23,11 +23,11 @@ cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 # ==============================================================================
 # Backend Selection (must be before project())
 # ==============================================================================
-set(BACKEND "CUDA" CACHE STRING "Target backend: CUDA, IX, MUSA, MACA, MLU, NPU, GCU, or HCU")
-set_property(CACHE BACKEND PROPERTY STRINGS "CUDA" "IX" "MUSA" "MACA" "MLU" "NPU" "GCU" "HCU")
+set(BACKEND "CUDA" CACHE STRING "Target backend: CUDA, CPU, IX, MUSA, MACA, MLU, NPU, GCU, or HCU")
+set_property(CACHE BACKEND PROPERTY STRINGS "CUDA" "CPU" "IX" "MUSA" "MACA" "MLU" "NPU" "GCU" "HCU")
 
-if(NOT BACKEND MATCHES "^(CUDA|IX|MUSA|MACA|MLU|NPU|GCU|HCU)$")
-    message(FATAL_ERROR "Invalid BACKEND: ${BACKEND}. Must be CUDA, IX, MUSA, MACA, MLU, NPU, GCU, or HCU")
+if(NOT BACKEND MATCHES "^(CUDA|CPU|IX|MUSA|MACA|MLU|NPU|GCU|HCU)$")
+    message(FATAL_ERROR "Invalid BACKEND: ${BACKEND}. Must be CUDA, CPU, IX, MUSA, MACA, MLU, NPU, GCU, or HCU")
 endif()
 message(STATUS "Building with backend: ${BACKEND}")
 
@@ -45,7 +45,9 @@ if(BACKEND STREQUAL "MACA")
 endif()
 
 # Project definition (NPU, MUSA, MACA, MLU, GCU, and HCU don't need CUDA language)
-if(BACKEND STREQUAL "NPU")
+if(BACKEND STREQUAL "CPU")
+    project(TritonJIT LANGUAGES CXX VERSION 0.1.0)
+elseif(BACKEND STREQUAL "NPU")
     project(TritonJIT LANGUAGES CXX VERSION 0.1.0)
 elseif(BACKEND STREQUAL "MUSA")
     project(TritonJIT LANGUAGES CXX VERSION 0.1.0)
@@ -68,6 +70,8 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
 # ==============================================================================
 if(BACKEND STREQUAL "CUDA")
     add_compile_definitions(BACKEND_CUDA)
+elseif(BACKEND STREQUAL "CPU")
+    add_compile_definitions(BACKEND_CPU)
 elseif(BACKEND STREQUAL "IX")
     add_compile_definitions(BACKEND_IX)
 elseif(BACKEND STREQUAL "NPU")
@@ -99,7 +103,7 @@ add_compile_definitions(BACKEND_NAME="${TRITON_BACKEND_NAME}")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-if(NOT (BACKEND STREQUAL "NPU" OR BACKEND STREQUAL "MUSA" OR BACKEND STREQUAL "MACA" OR BACKEND STREQUAL "MLU" OR BACKEND STREQUAL "GCU" OR BACKEND STREQUAL "HCU"))
+if(NOT (BACKEND STREQUAL "CPU" OR BACKEND STREQUAL "NPU" OR BACKEND STREQUAL "MUSA" OR BACKEND STREQUAL "MACA" OR BACKEND STREQUAL "MLU" OR BACKEND STREQUAL "GCU" OR BACKEND STREQUAL "HCU"))
     set(CMAKE_CUDA_STANDARD 17)
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -160,6 +164,28 @@ set(FETCHCONTENT_QUIET OFF)
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
 message(STATUS "Python: ${Python_EXECUTABLE}")
 message(STATUS "Python site-packages: ${Python_SITELIB}")
+if(APPLE AND TARGET Python::Python)
+    get_target_property(_triton_jit_python_library
+        Python::Python IMPORTED_LOCATION)
+    if(_triton_jit_python_library AND EXISTS "${_triton_jit_python_library}")
+        get_filename_component(_triton_jit_python_dir
+            "${_triton_jit_python_library}" DIRECTORY)
+        get_filename_component(TRITON_JIT_PYTHON_LIBRARY_NAME
+            "${_triton_jit_python_library}" NAME)
+        list(APPEND CMAKE_BUILD_RPATH "${_triton_jit_python_dir}")
+        execute_process(
+            COMMAND /usr/bin/otool -D "${_triton_jit_python_library}"
+            OUTPUT_VARIABLE _triton_jit_python_id_output
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+        string(REPLACE "\n" ";" _triton_jit_python_id_lines
+            "${_triton_jit_python_id_output}")
+        list(GET _triton_jit_python_id_lines -1
+            TRITON_JIT_PYTHON_INSTALL_NAME)
+        string(STRIP "${TRITON_JIT_PYTHON_INSTALL_NAME}"
+            TRITON_JIT_PYTHON_INSTALL_NAME)
+    endif()
+endif()
 
 find_package(Torch MODULE REQUIRED)
 
@@ -190,8 +216,34 @@ endif()
 # ==============================================================================
 # Backend-specific Dependencies (modular)
 # ==============================================================================
+set(TRITON_JIT_CPU_WITH_OPENMP OFF)
 if(BACKEND STREQUAL "CUDA" OR BACKEND STREQUAL "IX")
     include(BackendCUDA)
+elseif(BACKEND STREQUAL "CPU")
+    find_library(FFI_LIBRARY NAMES ffi REQUIRED)
+    if(NOT TARGET TritonJIT::FFI)
+        add_library(TritonJIT::FFI INTERFACE IMPORTED)
+        set_target_properties(TritonJIT::FFI PROPERTIES
+            INTERFACE_LINK_LIBRARIES "${FFI_LIBRARY}")
+    endif()
+    find_package(OpenMP COMPONENTS CXX)
+    set(TRITON_JIT_CPU_WITH_OPENMP ${OpenMP_CXX_FOUND})
+    if(APPLE AND OpenMP_CXX_FOUND AND OpenMP_libomp_LIBRARY)
+        get_filename_component(_triton_jit_openmp_dir
+            "${OpenMP_libomp_LIBRARY}" DIRECTORY)
+        list(APPEND CMAKE_BUILD_RPATH "${_triton_jit_openmp_dir}")
+        execute_process(
+            COMMAND /usr/bin/otool -D "${OpenMP_libomp_LIBRARY}"
+            OUTPUT_VARIABLE _triton_jit_openmp_id_output
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+        string(REPLACE "\n" ";" _triton_jit_openmp_id_lines
+            "${_triton_jit_openmp_id_output}")
+        list(GET _triton_jit_openmp_id_lines -1
+            TRITON_JIT_OPENMP_INSTALL_NAME)
+        string(STRIP "${TRITON_JIT_OPENMP_INSTALL_NAME}"
+            TRITON_JIT_OPENMP_INSTALL_NAME)
+    endif()
 elseif(BACKEND STREQUAL "NPU")
     include(BackendNPU)
 elseif(BACKEND STREQUAL "MUSA")
@@ -205,6 +257,28 @@ elseif(BACKEND STREQUAL "GCU")
 elseif(BACKEND STREQUAL "HCU")
     include(BackendHCU)
 endif()
+
+function(triton_jit_relocate_openmp target)
+    if(APPLE AND TRITON_JIT_OPENMP_INSTALL_NAME)
+        add_custom_command(TARGET "${target}" POST_BUILD
+            COMMAND "${CMAKE_INSTALL_NAME_TOOL}" -change
+                "${TRITON_JIT_OPENMP_INSTALL_NAME}"
+                "@rpath/libomp.dylib"
+                "$<TARGET_FILE:${target}>"
+            VERBATIM)
+    endif()
+endfunction()
+
+function(triton_jit_relocate_python target)
+    if(APPLE AND TRITON_JIT_PYTHON_INSTALL_NAME)
+        add_custom_command(TARGET "${target}" POST_BUILD
+            COMMAND "${CMAKE_INSTALL_NAME_TOOL}" -change
+                "${TRITON_JIT_PYTHON_INSTALL_NAME}"
+                "@rpath/${TRITON_JIT_PYTHON_LIBRARY_NAME}"
+                "$<TARGET_FILE:${target}>"
+            VERBATIM)
+    endif()
+endfunction()
 
 # ==============================================================================
 # Dependencies: Third-party Libraries
@@ -224,7 +298,8 @@ if(TRITON_JIT_USE_EXTERNAL_FMTLIB)
     # shipped by Ubuntu 22.04), no need to require 10.2.1.
     find_package(fmt 8.1.1 REQUIRED)
 else()
-    github_url(FMT_URL "fmtlib/fmt/archive/refs/tags/10.2.1.tar.gz")
+    set(TRITON_JIT_FMT_TAG "10.2.1" CACHE STRING "fmtlib tag to fetch")
+    github_url(FMT_URL "fmtlib/fmt/archive/refs/tags/${TRITON_JIT_FMT_TAG}.tar.gz")
     FetchContent_Declare(fmt URL ${FMT_URL} DOWNLOAD_EXTRACT_TIMESTAMP ON)
     FetchContent_MakeAvailable(fmt)
     set_target_properties(fmt PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -260,7 +335,13 @@ endif()
 # ==============================================================================
 # Operators with Test Framework
 # ==============================================================================
-option(TRITON_JIT_BUILD_OPERATORS "Build operators with test framework" ${PROJECT_IS_TOP_LEVEL})
+if(BACKEND STREQUAL "CPU")
+    set(_TRITON_JIT_BUILD_OPERATORS_DEFAULT OFF)
+else()
+    set(_TRITON_JIT_BUILD_OPERATORS_DEFAULT ${PROJECT_IS_TOP_LEVEL})
+endif()
+option(TRITON_JIT_BUILD_OPERATORS "Build operators with test framework"
+       ${_TRITON_JIT_BUILD_OPERATORS_DEFAULT})
 if(TRITON_JIT_BUILD_OPERATORS)
     # googletest is only needed by the operators' test framework; fetch it here
     # so that subdirectory consumers (e.g. FlagGems via FetchContent) do not pull it in.

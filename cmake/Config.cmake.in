@@ -27,7 +27,17 @@ set(TritonJIT_BACKEND "@BACKEND@")
 include(CMakeFindDependencyMacro)
 
 # Backend-specific dependencies
-if(TritonJIT_BACKEND STREQUAL "CUDA" OR TritonJIT_BACKEND STREQUAL "IX")
+if(TritonJIT_BACKEND STREQUAL "CPU")
+    find_library(TritonJIT_FFI_LIBRARY NAMES ffi REQUIRED)
+    if(NOT TARGET TritonJIT::FFI)
+        add_library(TritonJIT::FFI INTERFACE IMPORTED)
+        set_target_properties(TritonJIT::FFI PROPERTIES
+            INTERFACE_LINK_LIBRARIES "${TritonJIT_FFI_LIBRARY}")
+    endif()
+    if(@TRITON_JIT_CPU_WITH_OPENMP@)
+        find_dependency(OpenMP COMPONENTS CXX)
+    endif()
+elseif(TritonJIT_BACKEND STREQUAL "CUDA" OR TritonJIT_BACKEND STREQUAL "IX")
     find_dependency(CUDAToolkit REQUIRED)
 elseif(TritonJIT_BACKEND STREQUAL "NPU")
     # Create Ascend imported targets for downstream projects

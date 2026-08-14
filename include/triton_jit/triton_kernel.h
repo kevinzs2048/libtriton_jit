@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -83,16 +84,24 @@ class TritonJITFunctionImpl;
 template <BackendPolicy Backend>
 class TritonKernelImpl {
  private:
+  struct LazyHandleState {
+    std::once_flag once;
+    typename Backend::KernelHandle handle {};
+    std::atomic<bool> loaded {false};
+  };
+
   std::string dir_;
   std::string kernel_name_;
-  mutable bool loaded_ = false;
-  mutable typename Backend::KernelHandle kernel_handle_;
+  // Indirection keeps the kernel movable while std::call_once makes the first
+  // shared-library load safe when launchers race on a fresh specialization.
+  mutable std::shared_ptr<LazyHandleState> lazy_handle_ =
+      std::make_shared<LazyHandleState>();
 
  public:
   TritonKernelImpl() = default;
 
   TritonKernelImpl(std::string_view dir, std::string_view kernel_name)
-      : dir_(std::string(dir)), kernel_name_(std::string(kernel_name)), loaded_(false) {
+      : dir_(std::string(dir)), kernel_name_(std::string(kernel_name)) {
   }
 
   // Delete copy constructor and assignment
@@ -165,7 +174,7 @@ class TritonKernelImpl {
 
     // Launch kernel using backend policy (unified interface)
     Backend::launch_kernel(stream,
-                           kernel_handle_,
+                           lazy_handle_->handle,
                            grid_x,
                            grid_y,
                            grid_z,
@@ -189,18 +198,15 @@ class TritonKernelImpl {
   }
 
   bool is_loaded() const {
-    return loaded_;
+    return lazy_handle_->loaded.load(std::memory_order_acquire);
   }
 
  private:
   void lazy_init_handle() const {
-    if (loaded_) {
-      return;
-    }
-
-    // Note: For thread safety, the backend's load_kernel should be thread-safe
-    kernel_handle_ = Backend::load_kernel(dir_, kernel_name_);
-    loaded_ = true;
+    std::call_once(lazy_handle_->once, [this]() {
+      lazy_handle_->handle = Backend::load_kernel(dir_, kernel_name_);
+      lazy_handle_->loaded.store(true, std::memory_order_release);
+    });
   }
 
   // Friend declaration for TritonJITFunction

@@ -43,6 +43,7 @@
 #elif defined(BACKEND_MLU)
 #include <cn_api.h>
 #elif defined(BACKEND_GCU)
+#elif defined(BACKEND_CPU)
 #elif defined(BACKEND_HCU)
 #include <hip/hip_runtime.h>
 #else
@@ -286,6 +287,8 @@ inline void __checkMluErrors(CNresult code, const char* file, const int line) {
 }
 #elif defined(BACKEND_GCU)
 // GCU error handling is done inline in gcu_backend.h
+#elif defined(BACKEND_CPU)
+// CPU shared-library loading reports errors through exceptions in cpu_backend.h.
 #elif defined(BACKEND_HCU)
 #define checkHcuErrors(err) __checkHcuErrors(err, __FILE__, __LINE__)
 
