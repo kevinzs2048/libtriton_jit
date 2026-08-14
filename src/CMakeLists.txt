@@ -109,5 +109,9 @@ if(TRITON_JIT_INSTALL)
     FILE TritonJITTargets.cmake
   )
   # This is for find_package to work with the build tree, instead of the install tree
-  export(EXPORT TritonJITTargets FILE "${PROJECT_BINARY_DIR}/TritonJITTargets.cmake")
+  export(
+    EXPORT TritonJITTargets
+    FILE "${PROJECT_BINARY_DIR}/TritonJITTargets.cmake"
+    NAMESPACE TritonJIT::
+  )
 endif()
